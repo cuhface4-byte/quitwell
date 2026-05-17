@@ -14,7 +14,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Install dependencies
         run: |
@@ -22,11 +22,9 @@ jobs:
           npm install --legacy-peer-deps
 
       - name: Build frontend
-        env:
-          CI: false
         run: |
           cd frontend
-          npm run build
+          CI= npm run build
 
       - name: Add iOS platform
         run: |

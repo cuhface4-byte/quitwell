@@ -1,0 +1,85 @@
+{
+  "theme": "light",
+  "archetype": "1 (Organic & Earthy) with Neo-Brutalist Voxel Twist",
+  "typography": {
+    "heading_font": "Azeret Mono",
+    "body_font": "IBM Plex Sans",
+    "accent_font": "JetBrains Mono",
+    "font_install_instructions": "Add Google Fonts imports for Azeret Mono, IBM Plex Sans, and JetBrains Mono.",
+    "scale": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl tracking-tighter font-black",
+      "h2": "text-2xl sm:text-3xl lg:text-4xl tracking-tight font-bold",
+      "h3": "text-xl sm:text-2xl font-semibold",
+      "body": "text-base leading-relaxed",
+      "small_labels": "text-xs tracking-[0.2em] uppercase font-bold"
+    }
+  },
+  "colors": {
+    "background": "#F5F2E9",
+    "surface": "#EFEAE0",
+    "surface_glass": "bg-white/80 backdrop-blur-xl border-[3px] border-[#2F2F2F]",
+    "primary": "#8A9A5B",
+    "primary_hover": "#7A8A4B",
+    "secondary": "#C68E6F",
+    "secondary_hover": "#B67E5F",
+    "accent": "#E8B923",
+    "neutral_border": "#2F2F2F",
+    "text_primary": "#2F2F2F",
+    "text_secondary": "#6B5E4A",
+    "error": "#D9534F"
+  },
+  "layout_spacing": {
+    "padding_standard": "p-6 md:p-8",
+    "gap_standard": "gap-6",
+    "border_radius": "rounded-none md:rounded-sm",
+    "border_width": "border-[3px]",
+    "shadows": {
+      "blocky": "shadow-[4px_4px_0px_#2F2F2F]",
+      "blocky_hover": "hover:shadow-[6px_6px_0px_#2F2F2F] hover:-translate-y-1 transition-all",
+      "blocky_active": "active:shadow-none active:translate-y-[4px] transition-all"
+    }
+  },
+  "components_strategy": {
+    "hero_streak": "Massive blocky card using JetBrains Mono for numbers. Heavy #2F2F2F border and solid shadow. Use primary #8A9A5B background. Contains days clean, hours, and minutes.",
+    "panic_button": "Prominent, oversized blocky button using secondary #C68E6F. Must have active compression animation. Triggers breathing exercise overlay.",
+    "addiction_tracker_cards": "Bento grid style. Each addiction is a block. Use neutral surface with earthy accents. Show mini-streak and check-in status.",
+    "mood_slider": "Discrete block steps (1 to 5 blocks) rather than a smooth slider to fit the voxel theme.",
+    "ai_coach_chat": "Clean messaging window. User messages in #EFEAE0, AI coach in #8A9A5B. Use blocky avatar.",
+    "charts": "Recharts with earthy colors. Use 'bar' charts or 'step' lines to maintain the blocky visual language. No smooth curves.",
+    "navigation": "Sticky top nav with solid #F5F2E9 background and hard bottom border (#2F2F2F).",
+    "community_feed": "List of text posts with heavy borders and blocky shadows. Avatar placeholers should be square."
+  },
+  "media": {
+    "image_urls": [
+      {
+        "url": "https://static.prod-images.emergentagent.com/jobs/0a78cd79-0523-4299-9999-79a0406677cf/images/f12b18a35f7eb3f73f8e8c2cfe57fcbd05538d07687df00b724671d901743e3c.png",
+        "description": "Hero Landscape Background - A calming, minimalist 3D voxel landscape at sunrise with soft green blocky hills.",
+        "category": "hero_background"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1653794280668-963f2c25d173?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2OTV8MHwxfHNlYXJjaHwxfHxzb2Z0JTIwZ3JlZW4lMjBtb3NzJTIwbmF0dXJlJTIwdGV4dHVyZXxlbnwwfHx8fDE3Nzg1Nzc3NjF8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Soft green moss texture. Use as a subtle background pattern for achievements or positive milestone cards.",
+        "category": "texture_success"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1591131059786-9149237f62b4?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMzN8MHwxfHNlYXJjaHwxfHxjYWxtJTIwY2xlYXIlMjBza3klMjBibHVlfGVufDB8fHx8MTc3ODU3Nzc4NHww&ixlib=rb-4.1.0&q=85",
+        "description": "Calm clear sky blue texture. Ideal for the panic button breathing exercise background overlay to induce calmness.",
+        "category": "texture_calm"
+      }
+    ]
+  },
+  "motion_accessibility": {
+    "animations": "Use stark, fast transitions (0.15s ease) to match the blocky feel. No fluid bouncy spring physics. Hover states should translate up and increase solid shadow. Active states push down and remove shadow entirely to feel like pressing a physical block.",
+    "testing": "All interactive and key informational elements MUST include data-testid attributes (e.g., data-testid='panic-button', data-testid='streak-counter', data-testid='mood-slider')."
+  },
+  "instructions_to_main_agent": [
+    "Install Phosphor Icons: yarn add @phosphor-icons/react",
+    "Install Recharts for progress charts: yarn add recharts",
+    "DO NOT use rounded corners greater than rounded-sm. Keep the UI blocky to simulate a voxel/Minecraft aesthetic without copying it.",
+    "Use solid 3px borders (#2F2F2F) on containers, cards, and buttons to create a Neo-Brutalist/blocky look.",
+    "Implement the 'blocky' solid shadows from the layout_spacing section on cards and buttons.",
+    "For Recharts, use 'bar' charts to maintain the blocky visual language. Remove smooth chart curves.",
+    "Guest mode should allow storing data locally or in memory, while authenticated users get additional rewards/features.",
+    "The UI should feel calming, grounding, and earthy. Rely heavily on the #8A9A5B (Sage/Moss) and #F5F2E9 (Cream/Earth) color palette."
+  ]
+}

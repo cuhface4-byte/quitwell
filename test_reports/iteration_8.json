@@ -1,0 +1,42 @@
+{
+  "summary": "QuitWell iter-7 backend testing — Streak milestone bonuses + Leaderboard period/rank filters. Added /app/backend/tests/test_iteration7.py with 11 focused tests. All 11 iter-7 tests pass; FULL REGRESSION 92/92 (19 backend_test + 7 iter2 + 14 iter4 + 19 iter5 + 22 iter6 + 11 iter7, 1 slow LLM rate-limit test deselected by design). No backend issues found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "/api/leaderboard?period=week|month",
+        "issue": "Aggregation matches on points_events.created_at >= cutoff (now datetime). If older points_events rows still exist with ISO-string created_at (pre-iter7 data), they will be silently excluded because $gte against datetime can't compare to string. Current behavior is acceptable since tests use freshly-injected datetime rows, but a one-time migration of legacy points_events.created_at strings → datetime would prevent surprise drops in 'week'/'month' totals for old accounts."
+      },
+      {
+        "endpoint": "/api/leaderboard (display_name)",
+        "issue": "display_name still uses name.split(' ')[0] so users sharing a first name are indistinguishable. Carried forward from iter6 — not regressed."
+      }
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iteration7.py",
+    "/app/test_reports/pytest/iter7.xml",
+    "/app/test_reports/pytest/full_iter7.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py:283-322 _check_streak_milestones uses atomic upsert with $setOnInsert and a unique index on (user_id, addiction_id, days) — verified idempotent across both check-in path AND backfill endpoint. r.upserted_id gates the +100 award correctly.",
+    "server.py:289 datetime.fromisoformat(addiction['quit_date']) tolerates the timezone-aware ISO strings created by client (UTC). The try/except returns [] on parse failure — safe.",
+    "server.py:294 days_clean = (now - quit_dt).days uses integer days; at days_ago=8 → days_clean=8 ≥ 7 ✓. At days_ago=100 → 100 ≥ 7, 30, 90 → awards all three (tested).",
+    "server.py:1263-1270 /api/addictions/{aid}/check-milestones correctly returns 404 when addiction missing, and {awarded_days, points_each} on success. Guests return [] because _check_streak_milestones short-circuits on owner['is_guest'].",
+    "server.py:1291-1351 /api/leaderboard: period validation BEFORE rank validation (good — fails fast). Both invalid values return 400 (verified). Aggregation pipeline groups by user_id, sums delta, sorts desc, limits 500, then filters by current lifetime rank tier in Python — correct but does two roundtrips; acceptable for ≤500 users.",
+    "server.py:1336 rank-tier filter is applied to LIFETIME bonus_points (rank_for_points(lifetime)) — matches the review requirement that rank filter uses CURRENT tier, not window points.",
+    "server.py:1338-1346 row schema matches spec: {position, user_id, display_name, points, lifetime_points, rank_key, rank_label, rank_color}. position is assigned AFTER tier-filter so it's 1..N over filtered results — correct.",
+    "server.py:1310-1318 negative-net users surface in period=week because the aggregation only sums deltas (no positive filter) and $sort:{points:-1} places them at the bottom — verified.",
+    "Minor: points_events created_at storage type changed from ISO string (iter≤6) to datetime (iter7) at server.py:274. Iter6 tests still pass because FastAPI's JSON encoder serializes datetimes to ISO strings on the wire. However, any legacy points_events rows still stored as strings would now mismatch the $gte:cutoff query in the windowed aggregation. Recommend a one-shot migration (db.points_events.find({created_at: {$type: 'string'}}) → convert) if this DB has pre-iter7 data."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration7.py"],
+  "success_rate": {"backend": "100% (92/92 pass; 1 slow LLM test deselected by design)", "frontend": "not tested (backend-only request)"},
+  "test_credentials": "Ephemeral per-test users: test_<hex>@quitwelltest.io / secret123. Guest tests use X-Guest-Id: GUEST-<uuid>.",
+  "seed_data_creation": "Tests register fresh users each run, then either (a) directly UPDATE db.addictions.quit_date to backdate by 100d, or (b) directly UPDATE db.users.bonus_points (300=silver, 150=bronze, 50=iron), or (c) directly INSERT synthetic db.points_events rows with explicit datetime created_at values to verify window aggregation. All side-effects scoped to ephemeral test users; no production data touched.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Six pytest files in /app/backend/tests/: backend_test.py (19), test_iteration2.py (7 active + 1 slow deselected), test_iteration4.py (14), test_iteration5.py (19), test_iteration6.py (22), test_iteration7.py (11). Run full suite: `cd /app && set -a && source backend/.env && set +a && pytest backend/tests/ -v --tb=short -m 'not slow' --deselect backend/tests/test_iteration2.py::test_coach_chat_rate_limit --junitxml=test_reports/pytest/full.xml` (~42s, 92/92). Streak-milestone logic uses atomic upsert on a unique index so idempotency is bulletproof. Leaderboard period+rank combo verified — rank tier always applies to LIFETIME points (not window points), per spec.",
+  "rca of the issue": "No bugs to RCA. All 11 new iter-7 tests passed on first run."
+}

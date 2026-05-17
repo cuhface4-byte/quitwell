@@ -1,0 +1,59 @@
+{
+  "summary": "QuitWell iter-9 backend + frontend testing — Settings (GET/PUT), change-password, export, delete-account, missed-checkin penalty, and leaderboard privacy. Added /app/backend/tests/test_iteration9.py with 14 focused tests (all pass). Full regression: 104/106 pass; 2 pre-existing iter6 failures unrelated to iter9 (rank schema drift — 8000 pts is 'enlightenment' now, not 'challenger'). Frontend Playwright smoke confirms all required data-testids on /settings, music toggle reveals 4 BGM tracks, sfx/fanfare previews fire without JS errors, change-password wrong-old surfaces toast ('Current password is wrong'). No new bugs found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "/api/me/settings (PUT)",
+        "issue": "All fields are required by Pydantic (no defaults via Optional) — sending a partial payload returns 422. UI always sends full payload so OK in practice, but a future caller doing a single-field PATCH would fail. Consider PATCH semantics or Optional fields."
+      },
+      {
+        "endpoint": "/api/auth/me — _apply_inactivity_penalty",
+        "issue": "Checkin lookup uses regex on string field `created_at` ($regex: '^YYYY-MM-DD'). Since iter7, points_events.created_at is a datetime but checkins.created_at is still a string via now_iso() — verified working. If checkin storage ever migrates to datetime, this regex match will silently return 0 and incorrectly penalize users who actually checked in. Recommend a $gte/$lt datetime range or type-tolerant query."
+      },
+      {
+        "endpoint": "/api/me/export",
+        "issue": "Only points_events.created_at is converted from datetime → iso. addictions / checkins / cravings / steps may contain raw datetime values somewhere (currently they store ISO strings so OK) — fine today but fragile if any nested datetime sneaks in. The exported JSON also leaks password_hash via `user_settings`? No — user_settings doc is NOT in export; only addictions/checkins/cravings/steps/points_events. Good."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration9.py",
+    "/app/test_reports/pytest/iter9.xml",
+    "/app/test_reports/pytest/full_iter9.xml"
+  ],
+  "action_items": [
+    "(optional) Migrate checkins.created_at from ISO string to datetime, then update _apply_inactivity_penalty to use $gte/$lt range instead of $regex.",
+    "(optional) Make /me/settings PUT accept partial updates via Optional fields if a PATCH endpoint is desired.",
+    "(carry-over from iter8) Pre-existing iter6 rank tests still failing because rank tier table changed (8000 pts = 'enlightenment' instead of 'challenger'). Not iter9 regression — main agent can update iter6 expectations OR ignore."
+  ],
+  "critical_code_review_comments": [
+    "server.py:305-356 _apply_inactivity_penalty correctly walks days between last_eval and today-1, capped at MISSED_CHECKIN_MAX_DAYS=7. Idempotent: last_penalty_eval_date is set to today on every call, so a second /auth/me on the same UTC day returns (0,0). Verified by tests test_penalty_5_days_missed and test_penalty_capped_at_7_days.",
+    "server.py:325 `today <= last_eval` returns early — correct guard for clock skew / same-day re-eval.",
+    "server.py:330 loop uses `d < today - timedelta(days=1)` which means TODAY is grace day (not counted). Backdating last_penalty_eval_date by 6 days gives exactly 5 penalty days — matches expected UX (today is still 'in progress').",
+    "server.py:333-335 checkin lookup uses $regex on string `created_at` prefix. Works because addictions/checkins still store ISO strings, but is fragile if format ever changes. Recommend converting to datetime range.",
+    "server.py:504-519 user_settings: defaults are returned via UserSettingsIn().model_dump() when no doc exists — clean. PUT upserts with $set and updated_at — correct.",
+    "server.py:528-536 change-password: bcrypt verify + Pydantic min_length=6 on new_password. Returns 400 on wrong old (HTTP semantics: arguably 401, but 400 is acceptable and consistent with the rest of the codebase).",
+    "server.py:572-591 delete-account: wipes 14 collections including user_settings, reminder_prefs, points_events. Verified all collections cleared and JWT becomes invalid (user lookup returns None → 401).",
+    "server.py:1517-1547 leaderboard privacy: privacy_map built in one query from user_settings; private users render display_name='Anonymous' and is_anonymous=true; non-private users get first-name only. Confirmed by test_leaderboard_privacy.",
+    "server.py:539-565 export: includes only owner-scoped collections. password_hash is correctly NOT exported (user dict is hand-built without it). Safe.",
+    "Settings.jsx:70 guest-mode Audio section uses testid='settings-audio-guest' to differentiate from signed-in 'settings-audio'. Spec lists 'settings-audio' for signed-in only — clean separation.",
+    "Settings.jsx:393 lines — getting close to 700-line soft limit. Consider extracting AudioControls and the DangerZone subform into separate files before adding more settings."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration9.py"],
+  "success_rate": {
+    "backend": "100% on iter9 (14/14); 104/106 full-suite (2 unrelated iter6 failures from prior rank schema drift)",
+    "frontend": "100% — all 14 required testids present on /settings (signed-in), 4 BGM track options revealed by music toggle, sfx/fanfare/audio gesture-unlock fires with 0 JS errors, change-password wrong-old toast verified"
+  },
+  "test_credentials": "Ephemeral per-test users: test_<hex>@quitwelltest.io / secret123. Frontend used register flow with same pattern.",
+  "seed_data_creation": "Tests register fresh users each run. Penalty tests directly UPDATE db.users.last_penalty_eval_date to N-days-ago to force the daily-eval loop without waiting real time. Leaderboard test bumps two users to 999999/999998 bonus_points to guarantee they appear in the limit=200 cap. All side-effects scoped to ephemeral test users; no production data touched.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Seven pytest files in /app/backend/tests/: backend_test.py (19), test_iteration2.py (7+1 slow), test_iteration4.py (14), test_iteration5.py (19), test_iteration6.py (22, 2 failing — rank schema drift unrelated to current work), test_iteration7.py (11), test_iteration9.py (14). Run full suite: `cd /app && set -a && source backend/.env && set +a && pytest backend/tests/ -v --tb=short -m 'not slow' --deselect backend/tests/test_iteration2.py::test_coach_chat_rate_limit --junitxml=test_reports/pytest/full.xml`. Penalty logic: backdate last_penalty_eval_date by N+1 days to force N missed-day penalty (today is grace). Privacy test bumps points to 999999 to dodge the limit=500 hard-cap in /leaderboard agg.",
+  "rca of the issue": "No bugs to RCA. Initial frontend test failure was a test-script error (used wrong selectors for register form — fixed by using data-testid='register-name|email|password|submit')."
+}

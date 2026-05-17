@@ -1,0 +1,48 @@
+{
+  "summary": "QuitWell iter-6 backend testing — Points/Ranks/Leaderboard system. Added new pytest file /app/backend/tests/test_iteration6.py with 22 tests covering signup bonus (50), /api/me/rank for Iron user, check-in (+10/-15) and craving (+5/-10) point awards with audit rows, guest-no-points policy, step-goal +25 with once-per-day idempotency, below-then-above-goal same-day awarding, leaderboard sort/limit/cap, /me/points-history newest-first + limits, 8 rank boundaries (iron→challenger), and _award_points exactly-one-row idempotency. RESULT: 22/22 iter-6 tests pass and FULL REGRESSION 81/81 (19 backend_test + 7 iter2 + 14 iter4 + 19 iter5 + 22 iter6, 1 slow LLM test deselected by design). No backend issues found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "/api/steps",
+        "issue": "Field `already_awarded_today` in the response reflects state BEFORE this call's award (e.g., on the very call that first awards +25, the flag is False). This matches the contract in the review request but is mildly confusing — consider renaming to `was_already_awarded_today` for clarity."
+      },
+      {
+        "endpoint": "/api/leaderboard",
+        "issue": "Returns empty list with status 200 when no users exist; acceptable, but consider documenting. Also display_name uses first token of `name` only (split(' ')[0]) which can leak ambiguity if multiple users share a first name."
+      }
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iteration6.py",
+    "/app/backend/tests/test_iteration5.py",
+    "/app/backend/tests/test_iteration4.py",
+    "/app/backend/tests/test_iteration2.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/iter6.xml",
+    "/app/test_reports/pytest/full_iter6_v2.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py:217-251 RANKS list, rank_for_points, rank_progress look correct. Iron min=-10000 covers any negative balance gracefully (e.g., after multiple slips). Challenger has no `next`, to_next=0, progress_pct=100 — verified.",
+    "server.py:254-277 _award_points: guests short-circuit (returns 0, no DB writes). For signed-in users it uses an atomic find_one_and_update($inc) and writes exactly one points_events row — verified by test_award_points_writes_exactly_one_row_per_call (5 calls → exactly 5 rows, +50 pts).",
+    "server.py:428-433 / 456-461 check-in & craving correctly map stayed_clean/resisted booleans to deltas and reason strings. balance_after in points_events equals the user's new bonus_points after $inc.",
+    "server.py:1148-1174 step goal logic correctly handles the below→above goal same-day case: `already_awarded = bool(existing and existing.get('goal_awarded'))` reads the prior state, then `award_now` triggers +25 on the first time the goal is crossed even if a prior below-goal row exists. The `goal_awarded` flag is then sticky (already_awarded or award_now).",
+    "server.py:1197-1203 /me/rank uses count_documents({bonus_points: {$gt: pts}}) for position; correct but O(N) scan — for production scale, lean on the users_points_desc index (already created at line 960).",
+    "server.py:1214-1234 /leaderboard cap at 200 enforced via min(max(limit,1),200) — verified. Sort uses the users_points_desc index.",
+    "Idempotency on step-goal awarding relies entirely on db.steps.goal_awarded flag (not on points_events) — correct because the steps row is the source of truth per (owner_id, date). Re-posts $set goal_awarded=already_awarded or award_now, so the flag is sticky.",
+    "Potential race condition: in /api/steps, the read-then-update-then-award sequence is not atomic. Two concurrent requests for the same (owner, date) where neither sees goal_awarded=true could each set goal_awarded=true and each call _award_points (double +25). Low probability in practice (single-user single-device) but worth a unique index + findAndModify if it ever matters. Not currently tested.",
+    "server.py:1206-1211 /me/points-history correctly clamps limit to [1,200]; sorts by created_at DESC. created_at is an ISO8601 string — string sort works because ISO8601 is lexicographically chronological in UTC."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration6.py"
+  ],
+  "success_rate": {"backend": "100% (81/81 pass; 1 slow LLM rate-limit test deselected by design)", "frontend": "not tested (backend-only request)"},
+  "test_credentials": "Ephemeral per-test users: test_<hex>@quitwelltest.io / secret123 (see /app/memory/test_credentials.md). Guest tests use X-Guest-Id: GUEST-<uuid>.",
+  "seed_data_creation": "Tests directly UPDATE Mongo for rank-boundary parametrization (users.bonus_points set to 50/100/250/500/1000/2000/4000/8000) and for leaderboard top-spot guarantee (bonus_points set above current DB max + 1000 to handle leftover state from prior runs). All test users are freshly registered via /api/auth/register with unique emails; no production data touched.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Five pytest files in /app/backend/tests/: backend_test.py (19), test_iteration2.py (7 active + 1 slow deselected), test_iteration4.py (14), test_iteration5.py (19), test_iteration6.py (22). Run full suite with: `cd /app && set -a && source backend/.env && set +a && pytest backend/tests/ -v --tb=short -m 'not slow' --deselect backend/tests/test_iteration2.py::test_coach_chat_rate_limit --junitxml=test_reports/pytest/full.xml` (~38s, 81/81). The iter6 leaderboard test handles prior-run leftover state by computing target = max(12345, current_top + 1000). Points/Ranks system is solid; only a theoretical step-goal concurrency race exists but is not currently testable nor user-visible.",
+  "rca of the issue": "No bugs to RCA. Initial run had one failing test (test_leaderboard_returns_sorted_capped) ONLY when run as part of the full suite — root cause was leftover state: a previous full-suite run had left a user with bonus_points=12345 in mongo, so a newly-registered user also set to 12345 didn't claim #1 deterministically. Fixed in the test by computing target = max(12345, current_top_in_db + 1000) before assigning. Not a product bug."
+}

@@ -1,0 +1,64 @@
+{
+  "summary": "Backend-only testing for QuitWell iteration-5 (Pro plan via Stripe, free-tier 3-streak gate, coach rate-limit Pro bypass, steps tracking, is_pro/pro_until on UserOut). Added 16 new pytest cases at /app/backend/tests/test_iteration5.py. Full regression: 55/56 pass, 1 FAIL — /api/billing/checkout-status/{session_id} returns 500 instead of 200/404. Root cause: emergentintegrations StripeCheckout.get_checkout_status raises CheckoutError 'No such checkout.session: cs_test_…' for a session id that was JUST returned by create_checkout_session in the same process. Likely an integration-layer mismatch (Emergent payments proxy resolves account differently on read vs create) — and the FastAPI handler does not catch CheckoutError, so it leaks as HTTP 500. NOTE: iter4 timezone bug is fixed (coach 429 now returns 429, not 500). All 13 review-request features verified except billing-status (Stripe retrieval).",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "/api/billing/checkout-status/{session_id}",
+        "issue": "Returns 500 instead of 200. Reproduction: POST /api/billing/checkout returns {url, session_id}; immediately GET /api/billing/checkout-status/{that_session_id} as the OWNING user. Server log: `emergentintegrations.payments.stripe.checkout.CheckoutError: Failed to retrieve session status: Request req_...: No such checkout.session: cs_test_...`. The same key (sk_test_emergent) created the session moments earlier, so the failure is inside the integration library — possibly because (a) `_grant_pro_if_paid` constructs StripeCheckout with `webhook_url='https://placeholder/api/webhook/stripe'` which may make the proxy mis-route, or (b) Emergent's payments proxy uses different account routing on retrieve vs create. Either way the handler should catch CheckoutError and translate to 502 (or return cached txn fields) so the user sees a clean error. Currently the txn row exists in db.payment_transactions with payment_status='initiated' but the endpoint is unusable.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "/api/billing/checkout-status/{session_id}",
+        "issue": "Handler does not wrap StripeCheckout calls in try/except — any CheckoutError becomes a 500. Add try/except + log, return 502 with friendly detail."
+      },
+      {
+        "endpoint": "/api/webhook/stripe",
+        "issue": "Mounted on app (not api_router) at /api/webhook/stripe — works because the path string contains /api, but inconsistent style. Consider adding it via api_router for consistency."
+      },
+      {
+        "endpoint": "/api/billing/checkout",
+        "issue": "origin_url is taken verbatim from the client into success_url/cancel_url/webhook_url — open redirect risk; consider validating against an allow-list of origins."
+      }
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iteration5.py",
+    "/app/backend/tests/test_iteration4.py",
+    "/app/backend/tests/test_iteration2.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/iter5.xml",
+    "/app/test_reports/pytest/iter5_full.xml"
+  ],
+  "action_items": [
+    "FIX /api/billing/checkout-status/{session_id} returning 500. (a) Wrap sc.get_checkout_status(...) in try/except CheckoutError and return 502 with detail. (b) RCA the underlying 'No such checkout.session' — likely the placeholder webhook_url in `_grant_pro_if_paid` (server.py ~945) confuses the Emergent payments proxy; try reusing the original webhook_url (derive from request.base_url or store it in the txn doc on create) instead of 'https://placeholder/api/webhook/stripe'.",
+    "Consider validating origin_url in /api/billing/checkout against an allow-list (open-redirect hardening).",
+    "Tighten the iter4 Mongo-seed rate-limit test to assert == 429 only (the tz fix is in place — confirmed via test_coach_rate_limit_429_for_non_pro)."
+  ],
+  "critical_code_review_comments": [
+    "server.py:945 _grant_pro_if_paid instantiates StripeCheckout with webhook_url='https://placeholder/api/webhook/stripe'. This static placeholder is suspicious — the Emergent payments proxy may use webhook_url for account/tenant resolution. Reuse the same origin-derived webhook_url that was used to create the session (or store it in the txn row).",
+    "billing_status handler has no try/except around get_checkout_status — any integration error becomes a 500. Should catch CheckoutError and degrade gracefully (e.g., return cached payment_status='initiated' from db.payment_transactions).",
+    "_user_is_pro correctly handles both naive and tz-aware pro_until ISO strings (line 188-199).",
+    "free-tier gate in create_addiction correctly bypasses for Pro AND only counts streaks for the owner (line 305-321). Guests cannot be Pro by design — verified.",
+    "coach_chat correctly skips rate-limit for Pro users (line 470). Confirmed via test_coach_rate_limit_bypassed_for_pro returning 200.",
+    "AsyncIOMotorClient now constructed with tz_aware=True, tzinfo=timezone.utc (line 39) — this fixes the iter4 timezone bug. Confirmed: rate-limited request now returns 429 (not 500).",
+    "/api/steps validation via Pydantic Field(ge=0, le=200000) — verified 422 on -5 and 300000.",
+    "/api/steps GET sort('date', 1) ascending — verified.",
+    "/api/steps upsert keyed on (owner_id, date) — verified single row after re-post.",
+    "payment_transactions schema includes user_id, session_id, amount, currency, plan, payment_status='initiated', status='open', metadata, created_at — verified.",
+    "Owner-scoped GET on /api/billing/checkout-status/{session_id} — different user returns 404. The 200 owning-user path is broken (see critical issue).",
+    "STRIPE_API_KEY=sk_test_emergent is set; create_checkout_session works and returns a real checkout.stripe.com URL — verified."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration5.py"
+  ],
+  "success_rate": {"backend": "98.2% (55/56 pass; the 1 failure is the billing-status integration bug)", "frontend": "not tested (backend-only request)"},
+  "test_credentials": "Ephemeral per-test users: test_<hex>@quitwelltest.io / secret123 (see /app/memory/test_credentials.md). Guest tests use X-Guest-Id: <uuid>.",
+  "seed_data_creation": "Tests directly INSERT into Mongo: (a) 20 docs into db.coach_hits with owner_id='<user_id>' or 'guest:<x>' to prove rate-limit reads from Mongo, (b) UPDATE db.users.pro_until = (now+30d).isoformat() to simulate paid Pro without burning Stripe test charges. db.payment_transactions rows for real test-mode Stripe sessions are left in place (harmless, cs_test_*).",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Four pytest files form the regression: backend_test.py (19 tests), test_iteration2.py (8 tests — slow LLM rate-limit deselected), test_iteration4.py (14 tests), test_iteration5.py (16 tests). Run: `cd /app && set -a && source backend/.env && set +a && pytest backend/tests/ -v --tb=short -m 'not slow' --deselect backend/tests/test_iteration2.py::test_coach_chat_rate_limit --junitxml=test_reports/pytest/full.xml` (~25s, expects 55/56 currently; will be 56/56 once billing-status is fixed). Iter4 timezone bug is FIXED. The only outstanding backend defect is /api/billing/checkout-status/{session_id} -> 500 due to emergentintegrations CheckoutError on retrieval. See action_items for suggested fix path (likely reuse origin-derived webhook_url instead of placeholder, plus try/except).",
+  "rca of the issue": "Bug: POST /api/billing/checkout works and returns a valid cs_test_* session id, but the very next GET /api/billing/checkout-status/<that session id> as the owning user crashes with HTTP 500. Backend log: `emergentintegrations.payments.stripe.checkout.CheckoutError: Failed to retrieve session status: Request req_AKWiMWX0xPYmOK: No such checkout.session: cs_test_a1EK...`. The same STRIPE_API_KEY=sk_test_emergent was used by both calls in the same process, so account-key mismatch is unlikely at the surface — but the second StripeCheckout instance in _grant_pro_if_paid uses webhook_url='https://placeholder/api/webhook/stripe', which differs from the create-side webhook_url derived from request origin. If Emergent's payments proxy uses webhook_url for tenant/account resolution, this placeholder routes the read request to a different Stripe account where the session does not exist. Mitigation: (1) Store the webhook_url/origin on the txn row at create time and pass it back into StripeCheckout on read, OR pass the request's host_url instead of 'placeholder'. (2) Wrap StripeCheckout calls in try/except CheckoutError and degrade to 502 with friendly detail so 500s never leak."
+}

@@ -1,0 +1,36 @@
+{
+  "summary": "Backend-only testing for QuitWell API. Wrote 19 pytest cases covering root, auth (register/login/me, duplicate, bad password, missing token), addictions CRUD + reset + delete cascade, check-ins/cravings for guest & authed users, community posts + cheer, guest->user migration on register, and AI coach chat/history (Claude Sonnet 4.5 via emergentintegrations). All 19 tests pass against the public REACT_APP_BACKEND_URL.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/community/posts/{pid}/cheer", "issue": "Anyone can cheer unlimited times (no per-user dedupe). Acceptable for MVP but worth tracking."},
+      {"endpoint": "/api/community/posts", "issue": "GET is public (no owner dep); fine by design but undocumented. POST requires owner."},
+      {"endpoint": "/api/auth/register", "issue": "EmailStr rejects reserved TLDs like .test/.example — clients must use real-looking domains. Not a bug, just behavior note."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py get_owner: when JWT decoding raises, error is silently swallowed (except Exception: pass) and falls through to guest path. If a user passes an EXPIRED or INVALID Bearer token AND no X-Guest-Id, they correctly get 401; but if they pass an invalid token WITH a guest id, they silently become a guest — potentially confusing. Consider returning 401 for malformed tokens.",
+    "coach_chat persists the user's message BEFORE calling the LLM. If the LLM call fails (502), the user message stays in history with no assistant reply — slight inconsistency. Acceptable but worth a note.",
+    "community/posts/{pid}/cheer: increments cheers without per-user tracking, so a single user can cheer multiple times (and the POST doesn't actually use owner_id beyond auth gating).",
+    "JWT_SECRET default value in .env ('quitwell-super-secret-change-in-prod') is committed — replace before prod.",
+    "No rate limiting on /coach/chat — could be abused to drain EMERGENT_LLM_KEY budget.",
+    "No pagination on list endpoints (hardcoded to_list(100/200)). Will silently truncate for heavy users.",
+    "addictions reset endpoint stores quit_date as ISO via now_iso(); other fields use the user-supplied string format — mixing tz-aware and possibly tz-naive strings can complicate sorting/diffing on frontend."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "not tested (backend-only request)"},
+  "test_credentials": "Created dynamically per test run via uniq_email() -> test_<hex>@quitwelltest.io / password 'secret123'. No /app/memory/test_credentials.md present.",
+  "seed_data_creation": "No persistent seed data; each test creates its own TEST_-prefixed records. Guest ids use TEST-/MIGRATE-/OTHER- prefixes.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Pytest suite at /app/backend/tests/backend_test.py is the canonical regression. Use REACT_APP_BACKEND_URL from frontend/.env (auto-resolved). Avoid email domains that pydantic email-validator considers reserved (.test, .example, .invalid, .localhost, example.com). LLM coach test takes ~5s — keep timeout >= 60s.",
+  "rca of the issue": "N/A — no failing tests after fixing the email TLD issue in the test fixture (used quitwelltest.io)."
+}

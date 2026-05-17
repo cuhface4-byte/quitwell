@@ -1,0 +1,22 @@
+{
+  "short_name": "QuitWell",
+  "name": "QuitWell · Quit your addictions, one block at a time",
+  "description": "A calm companion to help you quit any addiction. Streaks, AI coach, breathing exercises, community.",
+  "icons": [
+    {
+      "src": "/icon-with-name.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-with-name.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ],
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#121212",
+  "background_color": "#0F0F0F"
+}

@@ -1,0 +1,36 @@
+{
+  "summary": "Backend-only testing for QuitWell iteration-2 (6 enhancements). Added 8 new pytest cases in /app/backend/tests/test_iteration2.py covering: coach rate-limit (20/h -> 429), per-owner cheer dedupe, /community/cheered, /health-milestones/{aid} for nicotine (2h clean -> 20m unlocked, 24h locked), unknown-category fallback to 'other' (4 milestones), reminder prefs auth+default+persist, and Resend integration test. Full regression: 27/27 tests pass (19 from iter_1 + 8 new). Resend integration verified — RESEND_API_KEY is valid; sending fails with 502 only because of free-tier verified-domain restriction (treated as PASS per review_request guidance; test accepts both 200 and 502).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/reminders/test", "issue": "Free-tier Resend restricts sending to verified addresses only — current SENDER_EMAIL=onboarding@resend.dev with test_*@quitwelltest.io recipient returns 502. Integration code is correct; for production, verify a domain on Resend or send only to the account owner email (cuhface4@gmail.com)."},
+      {"endpoint": "/api/health-milestones/{aid}", "issue": "Echoed 'category' field is the user-supplied raw string (lowercased) even when it doesn't match any known category — milestone list correctly falls back to 'other' but the response category does not indicate the fallback occurred. Frontend may misinterpret. Consider returning the resolved key (e.g., 'other') instead of the raw value."},
+      {"endpoint": "/api/coach/chat", "issue": "Rate-limit window is in-memory only (_coach_hits dict). On worker restart all counters reset; with multiple workers each has its own dict. Fine for single-worker preview, but won't be enforced consistently in horizontal scaling."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/backend/tests/test_iteration2.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py /coach/chat rate-limit uses an in-memory dict (_coach_hits) — non-persistent and per-process. For multi-worker / multi-replica deploys this lets users bypass by hitting different replicas. Consider Redis or a Mongo TTL collection.",
+    "/api/health-milestones/{aid}: response 'category' echoes user input even when falling back to 'other'. Should return the resolved bucket name so frontend can label correctly.",
+    "/api/reminders/test: when Resend raises, _send_email logs and returns None, then handler raises 502 with generic 'Email provider rejected the send'. Surfacing the underlying Resend error (or at least its message) would help debugging — particularly the common 'verify your domain' free-tier error.",
+    "_reminder_loop: runs asyncio.sleep(600) BEFORE doing work, so first reminder check is delayed ~10 minutes after startup — fine, but worth knowing. Also no jitter between replicas, so multiple replicas would duplicate sends (last_sent_day dedupe partially mitigates this).",
+    "Per-owner cheer dedupe uses db.cheers with (post_id, owner_id) but lacks a unique compound index — under concurrent double-clicks the same owner could insert two cheer rows and increment cheers twice (race between find_one and insert_one). Add a unique index on (post_id, owner_id) on startup.",
+    "HEALTH_MILESTONES dict is hardcoded; consider moving to a JSON config so non-engineers can tune. Also 'substances' is a category key, but the iter_1 tests already use category='substance' (singular) — these would fall back to 'other' rather than the substances milestones. Possible UX miss."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration2.py"
+  ],
+  "success_rate": {"backend": "100% (27/27)", "frontend": "not tested (backend-only request)"},
+  "test_credentials": "Created dynamically per run via uniq_email() -> test_<hex>@quitwelltest.io / 'secret123'. /app/memory/test_credentials.md still absent.",
+  "seed_data_creation": "No persistent seed. Each test uses TEST_-prefixed records and unique guest ids (CHA-/CHB-/CHC-/HM-/HMU-/RL-/AUTH-/CHE-).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Two pytest files now form the regression: /app/backend/tests/backend_test.py (iter_1, 19 tests) + /app/backend/tests/test_iteration2.py (iter_2, 8 tests). The rate-limit test takes ~58s (it actually sends 20 LLM messages). The Resend test accepts both 200 (success) and 502 (free-tier verified-domain restriction). To send to a different address on Resend's free tier you must verify a domain. Backend URL auto-resolves from REACT_APP_BACKEND_URL.",
+  "rca of the issue": "N/A — no failing tests. The initial rate-limit test attempt timed out because the test client read-timeout (3s) was shorter than the LLM call latency (~5s); fixed by letting all 20 fires complete (timeout=90s) before issuing the 21st request that hits the limiter synchronously."
+}

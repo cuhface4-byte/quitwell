@@ -1,0 +1,63 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: |
+          cd frontend
+          npm ci --legacy-peer-deps
+
+      - name: Build frontend
+        run: |
+          cd frontend
+          npx craco build
+
+      - name: Add iOS platform
+        run: |
+          cd frontend
+          npx cap add ios
+
+      - name: Sync web assets
+        run: |
+          cd frontend
+          npx cap sync ios
+
+      - name: Build IPA
+        run: |
+          cd frontend/ios/App
+          xcodebuild -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphoneos \
+            -archivePath "$RUNNER_TEMP/QuitWell.xcarchive" \
+            archive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Export .app bundle
+        run: |
+          cd frontend/ios
+          mkdir -p output
+          cp -r "$RUNNER_TEMP/QuitWell.xcarchive/Products/Applications/App.app" output/
+          cd output
+          zip -r QuitWell.zip App.app
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QuitWell-iOS
+          path: frontend/ios/output/QuitWell.zip

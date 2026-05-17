@@ -36,6 +36,11 @@ jobs:
           cd frontend
           npx cap sync ios
 
+      - name: Install CocoaPods
+        run: |
+          cd frontend/ios/App
+          pod install
+
       - name: Build .app bundle
         run: |
           cd frontend/ios/App

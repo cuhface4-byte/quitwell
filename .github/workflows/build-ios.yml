@@ -36,15 +36,15 @@ jobs:
           cd frontend
           npx cap sync ios
 
-      - name: Install CocoaPods
+      - name: List iOS project structure
         run: |
-          cd frontend/ios/App
-          pod install
+          find frontend/ios -type f -name "*.xcodeproj" -o -name "*.xcworkspace" -o -name "Podfile" 2>/dev/null || echo "No iOS files found"
+          ls -la frontend/ios/App/ 2>/dev/null || echo "ios/App/ not found"
 
       - name: Build .app bundle
         run: |
           cd frontend/ios/App
-          xcodebuild -workspace App.xcworkspace \
+          xcodebuild -project App.xcodeproj \
             -scheme App \
             -configuration Debug \
             -sdk iphoneos \
